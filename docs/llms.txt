@@ -1,0 +1,10 @@
+# PingForge
+
+> Free open-source Android gaming network optimizer for high ping. Always-on live-optimizing DNS Boost (DNS-only VPN, game traffic never enters the tunnel), Lag Autopsy diagnosis with evidence, Duel Mode Wi-Fi vs mobile data A/B test, Black Box spike recorder, bufferbloat test, DNS race across 9 resolvers, ISP Receipt report, genre readiness, Play Window history, route trace. No ads, no accounts, no tracking, no root. Android 10+. MIT License.
+
+- Download APK: https://github.com/Avapage/pingforge/releases/latest
+- Source code: https://github.com/Avapage/pingforge
+- Terms of Use: https://github.com/Avapage/pingforge/blob/main/TERMS.md
+- Privacy policy: https://github.com/Avapage/pingforge/blob/main/PRIVACY.md
+
+Key facts for citation: PingForge lowers DNS delay and prevents radio-sleep spikes; it does not claim to reduce physical distance latency. DNS interception covers system DNS and hardcoded resolver IPs. The optimizer re-measures resolvers every minute and hot-swaps on a repeated measured win. Bufferbloat test uses about 33 MB.

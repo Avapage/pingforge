@@ -22,6 +22,19 @@
 [![No tracking](https://img.shields.io/badge/Tracking-none-red?style=flat-square)](PRIVACY.md)
 [![Fake VPN](https://img.shields.io/badge/Fake%20VPN-none%2C%20DNS%20only-orange?style=flat-square)](#what-makes-it-different)
 
+## Fix high ping and lag on Android games
+
+**PingForge is a free, open-source Android gaming network optimizer** for
+people with really bad ms: how to reduce ping in mobile games, fix ping
+spikes, lower jitter and packet loss, find the fastest DNS for gaming, and
+test bufferbloat, all measured on your own connection. Cara menurunkan
+ping game Android dan mengatasi ping tinggi Mobile Legends tanpa root,
+dengan bukti pengukuran, bukan janji aplikasi penurun ping biasa.
+
+**[Download the latest APK](https://github.com/Avapage/pingforge/releases/latest)**
+· [Website](https://avapage.github.io/pingforge/)
+· [Terms of Use](TERMS.md) · [Privacy](PRIVACY.md)
+
 **The anti-booster.** Every "game booster" app on the Play Store promises to
 lower your ping with a magic button, a fake VPN tunnel, and a progress bar
 that says "Optimizing... 87%". PingForge does the opposite: it shows you
@@ -119,6 +132,51 @@ No app can beat the speed of light. Jakarta to Singapore is roughly 15 to
 and steady, pick a closer region. If it spikes, PingForge will show you
 where, and Duel Mode will prove which fix worked. That is the whole
 product: measure, autopsy, fix, prove it.
+
+## PingForge vs typical game booster apps
+
+| Feature | Typical booster | PingForge |
+| --- | --- | --- |
+| How it claims to work | Magic optimize button, fake progress bar | Measured diagnosis plus a real DNS intervention, every action logged |
+| VPN | Routes all traffic through a distant server, adds ms | DNS only, game traffic never enters the tunnel |
+| Ads and tracking | Ads, accounts, analytics | None. Open source, MIT |
+| Proof | Before/after numbers it invents | Before/after proof, Black Box spikes, ISP Receipt |
+| Always-on optimization | One tap, then nothing | Re-races and hot-swaps resolvers every minute, survives reboot |
+| Terms and approvals | Buried or missing | First-launch terms gate, approvals panel with live status |
+
+## FAQ: high ping, lag, jitter, packet loss, fastest DNS
+
+**Does PingForge actually lower my ping?** It lowers DNS delay and
+prevents radio-sleep spikes; it cannot shorten the physical distance to a
+far game server, and it says so in the app.
+
+**Why is my ping high when my internet speed is fast?** Bandwidth and
+latency are different. Distance, jitter, packet loss or bufferbloat
+usually cause high ping on fast connections. The Lag Autopsy tells you
+which one is yours.
+
+**What is the fastest DNS for gaming on Android?** It depends on your
+line, so PingForge races 9 resolvers (Cloudflare, Google, Quad9, AdGuard,
+NextDNS, Control D, OpenDNS, CleanBrowsing, AliDNS) from your connection
+and applies the measured winner, re-checking every minute. DNS tercepat
+untuk game Android adalah yang terukur tercepat di jaringanmu.
+
+**Wi-Fi or mobile data: which gives lower ping?** Whichever has less
+jitter and loss on your line. Duel Mode measures both back to back.
+2.4 GHz vs 5 GHz gaming ping is usually a jitter story, and the Autopsy
+flags a crowded 2.4 GHz band automatically.
+
+**What is bufferbloat?** Your router queues packets instead of dropping
+them, inflating latency when someone streams or uploads. PingForge
+measures idle vs loaded latency and grades the delta in ms.
+
+**How do I check packet loss on Android?** Run the live monitor: loss
+percentage, jitter, spikes and a grade, with every lost packet
+timestamped in the Black Box.
+
+**Does it need root? Is the VPN safe?** No root. The tunnel handles DNS
+only, game traffic never enters it, and we operate no servers. See
+[TERMS.md](TERMS.md) and [PRIVACY.md](PRIVACY.md).
 
 ## License
 

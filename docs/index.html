@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PingForge: Fix High Ping &amp; Lag on Android Games</title>
+<meta name="description" content="PingForge is a free open-source Android app that lowers DNS delay, diagnoses lag, jitter and packet loss, tests bufferbloat, and keeps gaming ping stable.">
+<link rel="canonical" href="https://avapage.github.io/pingforge/">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#0a0e14">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="PingForge">
+<meta property="og:title" content="PingForge: Fix High Ping &amp; Lag on Android Games">
+<meta property="og:description" content="Free open-source Android gaming network optimizer: always-on DNS Boost, Lag Autopsy, bufferbloat test, live ping, jitter and packet loss monitor. No ads, no fake VPN.">
+<meta property="og:url" content="https://avapage.github.io/pingforge/">
+<meta property="og:image" content="https://avapage.github.io/pingforge/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="PingForge: fix high ping and lag on Android games">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="PingForge: Fix High Ping &amp; Lag on Android Games">
+<meta name="twitter:description" content="Always-on DNS optimization, lag diagnosis, bufferbloat test and live ping monitor for Android gaming. Free, open source, no ads.">
+<meta name="twitter:image" content="https://avapage.github.io/pingforge/og.png">
+<link rel="icon" href="og.png" type="image/png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "PingForge",
+      "operatingSystem": "Android 10+",
+      "applicationCategory": "UtilitiesApplication",
+      "description": "Open-source Android gaming network optimizer for high ping: always-on DNS Boost, lag diagnosis, jitter and packet loss monitor, bufferbloat test, DNS changer race, and route trace. No fake VPN tunnel, no ads.",
+      "url": "https://avapage.github.io/pingforge/",
+      "downloadUrl": "https://github.com/Avapage/pingforge/releases/latest",
+      "softwareVersion": "1.1.0",
+      "license": "https://opensource.org/licenses/MIT",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "author": { "@type": "Person", "name": "Avapage", "url": "https://github.com/Avapage" }
+    },
+    {
+      "@type": "WebSite",
+      "name": "PingForge",
+      "url": "https://avapage.github.io/pingforge/"
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "PingForge source code",
+      "codeRepository": "https://github.com/Avapage/pingforge",
+      "programmingLanguage": "Kotlin",
+      "license": "https://opensource.org/licenses/MIT"
+    }
+  ]
+}
+</script>
+<style>
+  :root { --bg:#0a0e14; --panel:#111927; --line:#22314a; --accent:#00e5a0; --text:#e8eef6; --dim:#8ca0b8; --warn:#ffc24b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; line-height:1.6; }
+  main { max-width:880px; margin:0 auto; padding:32px 20px 64px; }
+  h1 { font-size:2.6rem; letter-spacing:.04em; margin:8px 0 4px; }
+  h1 .forge { color:var(--accent); }
+  h2 { font-size:1.5rem; margin:44px 0 10px; }
+  h3 { font-size:1.1rem; margin:24px 0 6px; }
+  p, li { color:var(--dim); }
+  strong { color:var(--text); }
+  a { color:var(--accent); }
+  .tagline { font-size:1.25rem; color:var(--text); font-weight:600; margin:0 0 8px; }
+  .cta { display:inline-block; background:var(--accent); color:#04241a; font-weight:800; padding:14px 26px; border-radius:10px; text-decoration:none; margin:14px 10px 6px 0; }
+  .cta.secondary { background:var(--panel); color:var(--text); border:1px solid var(--line); }
+  .badges img { height:20px; margin:2px 2px 2px 0; vertical-align:middle; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:14px; margin-top:16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  .card h3 { margin-top:0; }
+  table { width:100%; border-collapse:collapse; margin:16px 0; font-size:.95rem; }
+  th, td { border:1px solid var(--line); padding:10px 12px; text-align:left; }
+  th { background:var(--panel); color:var(--text); }
+  td { color:var(--dim); }
+  details { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 18px; margin:10px 0; }
+  summary { cursor:pointer; font-weight:700; color:var(--text); }
+  footer { border-top:1px solid var(--line); margin-top:56px; padding-top:20px; font-size:.9rem; }
+  code { font-family:ui-monospace,Menlo,Consolas,monospace; color:var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>PING<span class="forge">FORGE</span></h1>
+    <p class="tagline">Fix high ping and lag on Android games. For real this time.</p>
+    <p>PingForge is a free, open-source <strong>Android gaming network optimizer</strong> for people with really bad ms. It is the anti-booster: no fake VPN tunnel, no magic optimize button, no ads. It <strong>actually intervenes</strong> with an always-on, live-optimizing DNS Boost, then proves with measurements why your ping was bad and which fix worked.</p>
+    <p class="badges">
+      <img alt="Latest PingForge release" src="https://img.shields.io/github/v/release/Avapage/pingforge?style=flat-square&amp;color=00E5A0">
+      <img alt="PingForge downloads" src="https://img.shields.io/github/downloads/Avapage/pingforge/total?style=flat-square&amp;color=00E5A0">
+      <img alt="MIT license" src="https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square">
+      <img alt="Android platform" src="https://img.shields.io/badge/Platform-Android-3DDC84?style=flat-square">
+      <img alt="No ads" src="https://img.shields.io/badge/Ads-none-red?style=flat-square">
+    </p>
+    <a class="cta" href="https://github.com/Avapage/pingforge/releases/latest">Download the APK</a>
+    <a class="cta secondary" href="https://github.com/Avapage/pingforge">Source on GitHub</a>
+    <p>Android 10 or newer. No root. No account. Cara menurunkan ping game Android tanpa root, dengan bukti, bukan janji.</p>
+  </header>
+
+  <section>
+    <h2>How to reduce ping in mobile games on Android</h2>
+    <p>Most high ping is not one problem. It is distance, jitter, packet loss, bufferbloat, a crowded 2.4 GHz Wi-Fi band, a sleeping mobile radio, slow DNS, or an ISP route, and each one has a different cure. PingForge measures all of them, ranks the causes with evidence in the <strong>Lag Autopsy</strong>, and actively fixes what an app can fix:</p>
+    <div class="grid">
+      <div class="card">
+        <h3>Boost: always on, live optimizing</h3>
+        <p>One tap plus the Android VPN approval. A DNS-only VPN intercepts DNS for every app, even hardcoded 8.8.8.8, forwards to the fastest resolver measured on your line, caches answers, re-races resolvers every minute, hot-swaps on a repeated real win, and watchdog-falls-back if a resolver dies. Game traffic never enters the tunnel, so gameplay gets zero added latency. It restarts after reboot and supports Android Always-on VPN.</p>
+      </div>
+      <div class="card">
+        <h3>Lag Autopsy</h3>
+        <p>Ranked causes of your bad ms with the measured evidence and a confidence score. Steady 180 ms is pure distance. Swinging 40 to 300 ms is a jitter storm. Different cause, different cure.</p>
+      </div>
+      <div class="card">
+        <h3>Duel Mode: Wi-Fi vs mobile data</h3>
+        <p>Stop guessing which connection gives lower ping. Measure A, switch, measure B, same target, winner declared by score. Also works for 2.4 GHz vs 5 GHz, VPN on vs off, peak hour vs late night.</p>
+      </div>
+      <div class="card">
+        <h3>Bufferbloat test</h3>
+        <p>Why your ping spikes when someone else streams: latency idle vs while download and upload are saturated, with the exact delta in ms and a grade.</p>
+      </div>
+      <div class="card">
+        <h3>Black Box spike recorder</h3>
+        <p>Live ping oscilloscope with jitter and packet loss, and every spike over 150 ms timestamped. Averages lie, spikes are what kill you in game.</p>
+      </div>
+      <div class="card">
+        <h3>DNS race and DNS changer</h3>
+        <p>Real queries to 9 resolvers including Cloudflare, Google, Quad9 and AdGuard, median of 3 rounds, winner applied automatically by Boost or as encrypted Private DNS. Best DNS for gaming is the one measured fastest on your line.</p>
+      </div>
+      <div class="card">
+        <h3>ISP Receipt</h3>
+        <p>One tap builds an evidence report with timestamps, average ping, jitter, loss, spikes and bufferbloat to send to your ISP or landlord. Numbers, no feelings.</p>
+      </div>
+      <div class="card">
+        <h3>Genre readiness and Play Window</h3>
+        <p>MOBA, FPS, battle royale and racing verdicts from your real stats, plus session history that learns which hour your connection is actually good.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>PingForge vs typical game booster apps</h2>
+    <table>
+      <tr><th>Feature</th><th>Typical booster</th><th>PingForge</th></tr>
+      <tr><td>How it claims to work</td><td>Magic optimize button, fake progress bar</td><td>Measured diagnosis plus a real DNS intervention, every action logged</td></tr>
+      <tr><td>VPN</td><td>Routes all traffic through a distant server, adds ms</td><td>DNS only, game traffic never enters the tunnel</td></tr>
+      <tr><td>Ads and tracking</td><td>Ads, accounts, analytics</td><td>None. Open source, MIT</td></tr>
+      <tr><td>Proof</td><td>Before/after numbers it invents</td><td>Before/after proof, Black Box spikes, ISP Receipt</td></tr>
+      <tr><td>Always-on optimization</td><td>One tap, then nothing</td><td>Re-races and hot-swaps resolvers every minute, survives reboot</td></tr>
+      <tr><td>Terms and approvals</td><td>Buried or missing</td><td>First-launch terms gate, approvals panel with live status</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>Install PingForge on Android</h2>
+    <ol>
+      <li>Download the latest APK from <a href="https://github.com/Avapage/pingforge/releases/latest">GitHub Releases</a>.</li>
+      <li>Install it. Android may ask once for permission to install from this source.</li>
+      <li>Read and accept the Terms of Use. Every approval is explained before Android asks for it.</li>
+      <li>Tap <strong>Activate Boost</strong>, approve the Android VPN dialog once, and play. Boost keeps optimizing live in the background.</li>
+      <li>Open the Autopsy tab to see what was actually causing your lag.</li>
+    </ol>
+    <p>Developers can build from source with <code>./gradlew :app:assembleRelease</code>. Kotlin and Jetpack Compose, minSdk 29, targetSdk 36, CI builds and tests every push.</p>
+  </section>
+
+  <section>
+    <h2>Frequently asked questions about high ping</h2>
+    <details><summary>Does PingForge actually lower my ping?</summary>
+      <p>It lowers DNS delay, prevents mobile radio sleep spikes, silences interruptions and pauses background sync. It cannot shorten the physical distance to a far game server, and it says so in the app. Jakarta to Singapore is roughly 15 to 25 ms of pure travel, Tokyo 60 to 80, US West 170 or more.</p></details>
+    <details><summary>Is the VPN safe, and does it slow my game down?</summary>
+      <p>The tunnel handles DNS only. Game traffic, browsing and everything else never enter it, so gameplay gets zero added latency. We operate no servers; DNS queries go to the public resolver measured fastest on your line. See the <a href="https://github.com/Avapage/pingforge/blob/main/PRIVACY.md">privacy policy</a> and <a href="https://github.com/Avapage/pingforge/blob/main/TERMS.md">terms of use</a>.</p></details>
+    <details><summary>Why is my ping high when my internet speed is fast?</summary>
+      <p>Bandwidth and latency are different things. Distance, jitter, packet loss or bufferbloat usually cause high ping on fast connections. The Lag Autopsy tells you which one is yours, with evidence.</p></details>
+    <details><summary>What is the fastest DNS for gaming on Android?</summary>
+      <p>It depends on your line and your ISP routing, which is why PingForge races 9 resolvers from your connection instead of recommending one blindly, then applies the measured winner and keeps re-checking it every minute.</p></details>
+    <details><summary>Wi-Fi or mobile data: which gives lower ping for gaming?</summary>
+      <p>Whichever has less jitter and packet loss on your line. In many homes a good 4G or 5G signal beats congested shared Wi-Fi. Duel Mode measures both back to back and declares a winner.</p></details>
+    <details><summary>What is bufferbloat and why does ping spike when someone streams?</summary>
+      <p>Your router queues packets instead of dropping them, so latency inflates under load. PingForge measures the exact idle vs loaded delta in ms and grades it, so you know whether to enable SQM/QoS or cap downloads while gaming.</p></details>
+    <details><summary>How do I fix Mobile Legends or PUBG Mobile high ping?</summary>
+      <p>Pick the closest server region first, Singapore or Jakarta from Indonesia. Then run the monitor: if ping is high but steady it is distance; if it spikes, check the Autopsy for jitter, loss, 2.4 GHz Wi-Fi or bufferbloat, and let Boost handle DNS and radio keepalive. Cara mengatasi ping tinggi Mobile Legends: server terdekat, 5 GHz atau data seluler yang stabil, dan DNS tercepat hasil pengukuran.</p></details>
+    <details><summary>Does it need root? Is it free?</summary>
+      <p>No root. It uses the standard Android VPN approval for DNS and works on Android 10 and newer. It is free and open source under the MIT License, with no ads, no accounts and no tracking.</p></details>
+  </section>
+
+  <footer>
+    <p>PingForge is open source under the MIT License. <a href="https://github.com/Avapage/pingforge">GitHub repository</a> · <a href="https://github.com/Avapage/pingforge/releases">Releases</a> · <a href="https://github.com/Avapage/pingforge/blob/main/TERMS.md">Terms of Use</a> · <a href="https://github.com/Avapage/pingforge/blob/main/PRIVACY.md">Privacy</a></p>
+    <p>It cannot beat the speed of light, and it will never claim to. Measure, autopsy, fix, prove it.</p>
+  </footer>
+</main>
+</body>
+</html>

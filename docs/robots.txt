@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://avapage.github.io/pingforge/sitemap.xml
