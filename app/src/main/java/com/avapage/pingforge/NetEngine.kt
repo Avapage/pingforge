@@ -783,7 +783,7 @@ suspend fun edgeRace(domains: List<String> = listOf("www.youtube.com", "www.goog
 fun buildStunBindingRequest(txId: ByteArray): ByteArray {
     val packet = ByteArray(20)
     packet[0] = 0x00; packet[1] = 0x01 // Binding Request
-    packet[4] = 0x21; packet[5] = 0x12; packet[6] = 0xA4; packet[7] = 0x42 // magic cookie
+    packet[4] = 0x21; packet[5] = 0x12; packet[6] = 0xA4.toByte(); packet[7] = 0x42 // magic cookie
     txId.copyInto(packet, 8, 0, minOf(12, txId.size))
     return packet
 }
