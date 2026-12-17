@@ -161,6 +161,11 @@ product: measure, autopsy, fix, prove it.
   your phone bounces between bands, and a READY or WAIT verdict before
   you queue ranked.
 
+- **Automatic updates.** The app checks GitHub Releases on launch and
+  downloads new versions in the background, then asks for the one install
+  tap Android mandates for sideloaded apps. Toggle and manual check live
+  in the Boost tab.
+
 ## PingForge vs typical game booster apps
 
 | Feature | Typical booster | PingForge |

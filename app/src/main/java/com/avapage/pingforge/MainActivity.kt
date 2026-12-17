@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ButtonDefaults
@@ -486,6 +487,16 @@ fun PingForgeMain() {
     var prematchVerdict by remember { mutableStateOf("") }
     var prematchRunning by remember { mutableStateOf(false) }
     var channelAdvice by remember { mutableStateOf("") }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateProgress by remember { mutableStateOf(-1) }
+    var updateFile by remember { mutableStateOf<java.io.File?>(null) }
+    var updatePhase by remember { mutableStateOf("") }
+    var autoUpdate by remember {
+        mutableStateOf(
+            context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+                .getBoolean("auto_update", true)
+        )
+    }
     val flapEvents = remember { mutableStateListOf<String>() }
     val installedGames = remember {
         KNOWN_GAMES.filter { (_, pkg) ->
@@ -662,6 +673,26 @@ fun PingForgeMain() {
     LaunchedEffect(tab) { diag = readDiagnostics(context) }
     LaunchedEffect(Unit) { OptimizerEvents.load(context) }
 
+    // Automatic updates: check GitHub Releases on launch, download the
+    // new APK in the background, then one tap installs it. Android
+    // mandates that final confirmation for sideloaded apps.
+    LaunchedEffect(Unit) {
+        val info = checkForUpdate(context)
+        if (info != null) {
+            updateInfo = info
+            updatePhase = "PingForge v${info.version} is out. Downloading automatically..."
+            OptimizerEvents.log(context, "Update v${info.version} found, downloading automatically")
+            val file = downloadUpdate(context, info) { updateProgress = it }
+            if (file != null) {
+                updateFile = file
+                updatePhase = "PingForge v${info.version} downloaded. One tap to install."
+                OptimizerEvents.log(context, "Update v${info.version} downloaded, ready to install")
+            } else {
+                updatePhase = "Update v${info.version} download failed. It will retry next launch."
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(Bg)) {
         // Header
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -820,6 +851,45 @@ fun PingForgeMain() {
                             "Turn AAAA suppression on only if IPv6 on your network is slower or broken. It applies live while Boost runs.",
                             color = TextDim, fontSize = 11.sp
                         )
+                    }
+
+
+                    PanelBox {
+                        SectionTitle(
+                            "AUTOMATIC UPDATES",
+                            "PingForge checks GitHub Releases on launch and downloads new versions automatically. Android requires one tap to confirm installing a sideloaded update, no app can skip that without root. Current version: " + currentVersionName(context) + "."
+                        )
+                        GhostButton(
+                            if (autoUpdate) "Automatic updates: ON" else "Automatic updates: OFF"
+                        ) {
+                            autoUpdate = !autoUpdate
+                            context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+                                .edit().putBoolean("auto_update", autoUpdate).apply()
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        GhostButton("Check for updates now") {
+                            updatePhase = "Checking for updates..."
+                            scope.launch {
+                                val info = checkForUpdate(context, force = true)
+                                if (info == null) {
+                                    updatePhase = "You are on the latest version."
+                                } else {
+                                    updateInfo = info
+                                    updatePhase = "PingForge v${info.version} found. Downloading..."
+                                    val file = downloadUpdate(context, info) { updateProgress = it }
+                                    if (file != null) {
+                                        updateFile = file
+                                        updatePhase = "PingForge v${info.version} downloaded. One tap to install."
+                                    } else {
+                                        updatePhase = "Download failed. Try again on a better connection."
+                                    }
+                                }
+                            }
+                        }
+                        if (updatePhase.isNotEmpty() && updateInfo == null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(updatePhase, color = TextDim, fontSize = 12.sp)
+                        }
                     }
 
                     PanelBox {
@@ -1596,6 +1666,37 @@ fun PingForgeMain() {
                 color = TextDim, fontSize = 11.sp,
                 modifier = Modifier.padding(bottom = 12.dp)
             )
+        }
+
+        if (updateInfo != null) {
+            Column(
+                Modifier.fillMaxWidth().background(Panel2).border(1.dp, Accent)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    updatePhase,
+                    color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                )
+                if (updateProgress in 0..99) {
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { updateProgress / 100f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Accent,
+                        trackColor = Line,
+                    )
+                    Text("$updateProgress%", color = TextDim, fontSize = 11.sp)
+                }
+                if (updateFile != null) {
+                    Spacer(Modifier.height(8.dp))
+                    ActionButton("INSTALL UPDATE v${updateInfo!!.version}") {
+                        val started = installUpdate(context, updateFile!!)
+                        if (!started) {
+                            updatePhase = "Allow PingForge to install apps in the settings screen, then tap Install again."
+                        }
+                    }
+                }
+            }
         }
 
         // Bottom nav

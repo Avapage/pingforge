@@ -210,3 +210,13 @@ class EngineTestV12 {
         org.junit.Assert.assertFalse(isDnsPacket(other, other.size))
     }
 }
+
+class UpdateTest {
+    @org.junit.Test
+    fun versionCompare() {
+        org.junit.Assert.assertTrue(isNewerVersion("1.2.0", "1.1.0"))
+        org.junit.Assert.assertTrue(isNewerVersion("v2.0.0", "1.9.9"))
+        org.junit.Assert.assertFalse(isNewerVersion("1.1.0", "1.1.0"))
+        org.junit.Assert.assertFalse(isNewerVersion("1.0.9", "1.1.0"))
+    }
+}

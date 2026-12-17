@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -159,7 +160,6 @@ class DnsVpnService : VpnService() {
             builder.allowFamily(OsConstants.AF_INET6)
         } catch (e: Exception) {
             // older path, tunnel still works for IPv4
-        }
         }
         try {
             builder.addDisallowedApplication(packageName)
