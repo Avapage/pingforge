@@ -14,6 +14,30 @@
     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+
+    <!-- Detect installed games for Match Firewall bypass -->
+    <queries>
+        <package android:name="com.mobile.legends" />
+        <package android:name="com.tencent.ig" />
+        <package android:name="com.dts.freefireth" />
+        <package android:name="com.dts.freefiremax" />
+        <package android:name="com.activision.callofduty.shooter" />
+        <package android:name="com.miHoYo.GenshinImpact" />
+        <package android:name="com.roblox.client" />
+        <package android:name="com.supercell.clashofclans" />
+        <package android:name="com.supercell.clashroyale" />
+        <package android:name="com.riotgames.league.wildrift" />
+        <package android:name="com.levelinfinite.sgameGlobal" />
+        <package android:name="com.ea.gp.fifamobile" />
+        <package android:name="com.vng.mlbbvn" />
+        <package android:name="com.pubg.krmobile" />
+        <package android:name="com.vng.pubgmobile" />
+        <package android:name="com.pubg.imobile" />
+        <package android:name="com.garena.game.codm" />
+        <package android:name="com.vng.codmvn" />
+        <package android:name="com.roblox.client.vnggames" />
+    </queries>
 
     <application
         android:allowBackup="true"

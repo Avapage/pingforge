@@ -17,6 +17,8 @@ import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,10 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Socket
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 
 /**
  * Always-on live optimizing DNS Boost.
@@ -54,6 +60,8 @@ class DnsVpnService : VpnService() {
     @Volatile private var resolverIp: String = "1.1.1.1"
     @Volatile private var resolverName: String = "Cloudflare"
     @Volatile private var failStreak: Int = 0
+    @Volatile private var firewallMode: Boolean = false
+    @Volatile private var gamePackage: String? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -69,8 +77,28 @@ class DnsVpnService : VpnService() {
             ?: prefs.getString("boost_resolver_ip", "1.1.1.1") ?: "1.1.1.1"
         resolverName = intent?.getStringExtra(EXTRA_RESOLVER_NAME)
             ?: prefs.getString("boost_resolver_name", "Cloudflare") ?: "Cloudflare"
+        val newFirewall = intent?.getBooleanExtra(EXTRA_FIREWALL, prefs.getBoolean("boost_firewall", false))
+            ?: prefs.getBoolean("boost_firewall", false)
+        val newGame = intent?.getStringExtra(EXTRA_GAME_PACKAGE)
+            ?: prefs.getString("boost_game_package", null)
+        if (tun != null && (newFirewall != firewallMode || newGame != gamePackage)) {
+            OptimizerEvents.log(this, "Match Firewall ${if (newFirewall) "ON, background apps paused, game bypasses tunnel" else "OFF, DNS-only mode"}")
+            shutdown(userStopped = false)
+        }
+        firewallMode = newFirewall
+        gamePackage = newGame
+        if (firewallMode) {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true) {
+                firewallMode = false
+                OptimizerEvents.log(this, "Captive portal detected, Match Firewall suspended so Wi-Fi sign-in works")
+            }
+        }
         prefs.edit()
             .putBoolean("boost_enabled", true)
+            .putBoolean("boost_firewall", firewallMode)
+            .putString("boost_game_package", gamePackage)
             .putString("boost_resolver_ip", resolverIp)
             .putString("boost_resolver_name", resolverName)
             .apply()
@@ -90,9 +118,10 @@ class DnsVpnService : VpnService() {
             startReader(established)
             startOptimizerLoop()
             registerNetworkCallback()
-            OptimizerEvents.log(this, "DNS Boost ON via $resolverName ($resolverIp), live optimizing")
+            OptimizerEvents.log(this, "DNS Boost ON via $resolverName ($resolverIp), live optimizing" + if (firewallMode) ", Match Firewall ON" else "")
         }
         _running.value = true
+        _firewallActive.value = firewallMode
         _activeResolver.value = "$resolverName ($resolverIp)"
         updateNotification()
         return START_STICKY
@@ -100,11 +129,23 @@ class DnsVpnService : VpnService() {
 
     private fun establishTunnel(): ParcelFileDescriptor? {
         val builder = Builder()
-            .setSession("PingForge DNS Boost")
+            .setSession(if (firewallMode) "PingForge Match Firewall" else "PingForge DNS Boost")
+            .setMetered(firewallMode)
             .setMtu(1500)
             .addAddress("10.99.0.2", 32)
             .addDnsServer("10.99.0.1")
             .addRoute("10.99.0.1", 32)
+        if (firewallMode) {
+            // Match Firewall: all IPv4 enters the tunnel. The game and
+            // PingForge bypass it completely; DNS is forwarded; every
+            // other background packet is dropped, pausing background
+            // apps so they cannot saturate the uplink mid-match.
+            try {
+                builder.addRoute("0.0.0.0", 0)
+            } catch (e: Exception) {
+                // fall back to DNS routes below
+            }
+        }
         // Intercept hardcoded DNS too. Dedupe: chosen resolver may be in list.
         for (ip in INTERCEPT_IPS.distinct()) {
             try {
@@ -119,15 +160,19 @@ class DnsVpnService : VpnService() {
         } catch (e: Exception) {
             // older path, tunnel still works for IPv4
         }
-        try {
-            builder.setMetered(false)
-        } catch (e: Exception) {
-            // cosmetic only
         }
         try {
             builder.addDisallowedApplication(packageName)
         } catch (e: Exception) {
             // Forwarding sockets are protect()ed either way.
+        }
+        val game = gamePackage
+        if (firewallMode && !game.isNullOrEmpty()) {
+            try {
+                builder.addDisallowedApplication(game)
+            } catch (e: Exception) {
+                OptimizerEvents.log(this, "Game package $game not found, firewall would pause it too")
+            }
         }
         return try {
             builder.establish()
@@ -151,16 +196,40 @@ class DnsVpnService : VpnService() {
                 if (length <= 0) {
                     if (length < 0) break else continue
                 }
+                // Fast drop path: in firewall mode most packets are
+                // background traffic. Check protocol and port in place,
+                // allocate nothing, count and drop.
+                if (firewallMode && !isDnsPacket(buffer, length)) {
+                    _droppedPackets.value += 1
+                    _droppedBytes.value += length
+                    continue
+                }
                 val packet = buffer.copyOf(length)
                 val parsed = parseUdpDnsPacket(packet) ?: continue
                 launch {
                     val started = System.nanoTime()
+                    val suppressAaaa = getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+                        .getBoolean("suppress_aaaa", false)
                     val cached = cache.get(parsed.payload)
-                    val answer = cached ?: forwardQuery(parsed.payload)?.also {
-                        cache.put(parsed.payload, it)
+                    val stale = if (cached == null) cache.getStale(parsed.payload) else null
+                    if (stale != null) {
+                        // Serve-stale: answer now, refresh in background so
+                        // a loss burst never stalls a mid-session lookup.
+                        launch {
+                            forwardQueryHedged(parsed.payload)?.also { cache.put(parsed.payload, it) }
+                        }
+                    }
+                    val answer = when {
+                        suppressAaaa && dnsQueryType(parsed.payload) == 28 ->
+                            buildEmptyDnsResponse(parsed.payload)
+                        cached != null -> cached
+                        stale != null -> stale
+                        else -> forwardQueryHedged(parsed.payload)?.also {
+                            cache.put(parsed.payload, it)
+                        }
                     }
                     if (answer != null) {
-                        if (cached != null) _cacheHits.value = cache.hits
+                        if (cached != null || stale != null) _cacheHits.value = cache.hits
                         val response = buildUdpResponsePacket(
                             srcIp = parsed.dstIp,
                             dstIp = parsed.srcIp,
@@ -202,6 +271,90 @@ class DnsVpnService : VpnService() {
                 socket.receive(resp)
                 buf.copyOf(resp.length)
             }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Hedged query: if the active resolver has not answered in 25 ms,
+     * fire a parallel query to the next resolver and take the first
+     * answer. Falls back to DNS-over-TLS when plain UDP 53 is blocked
+     * or intercepted by the carrier.
+     */
+    private suspend fun forwardQueryHedged(payload: ByteArray): ByteArray? = coroutineScope {
+        val secondary = RESOLVERS.firstOrNull { it.ip != resolverIp }
+        val primary = async(Dispatchers.IO) { forwardQuery(payload) }
+        val hedge = async(Dispatchers.IO) {
+            delay(25)
+            if (primary.isCompleted) null
+            else secondary?.let { forwardQueryTo(payload, it.ip) }
+        }
+        var result: ByteArray? = null
+        while (result == null && (!primary.isCompleted || !hedge.isCompleted)) {
+            if (primary.isCompleted) result = primary.await()
+            if (result == null && hedge.isCompleted) result = hedge.await()
+            if (result == null) delay(5)
+        }
+        if (result == null) {
+            result = forwardDoT(payload)
+            if (result != null) {
+                OptimizerEvents.log(this@DnsVpnService, "UDP 53 blocked or intercepted, answered via DNS-over-TLS fallback")
+            }
+        }
+        result
+    }
+
+    private fun forwardQueryTo(payload: ByteArray, serverIp: String): ByteArray? {
+        return try {
+            DatagramSocket().use { socket ->
+                protect(socket)
+                socket.soTimeout = 3000
+                val dest = InetSocketAddress(InetAddress.getByName(serverIp), 53)
+                socket.send(DatagramPacket(payload, payload.size, dest))
+                val buf = ByteArray(4096)
+                val resp = DatagramPacket(buf, buf.size)
+                socket.receive(resp)
+                buf.copyOf(resp.length)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun forwardDoT(payload: ByteArray): ByteArray? {
+        val dotHost = RESOLVERS.firstOrNull { it.ip == resolverIp }?.dotHost ?: return null
+        return try {
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            val socket = factory.createSocket() as SSLSocket
+            protect(socket as Socket)
+            socket.soTimeout = 4000
+            val params = socket.sslParameters
+            params.serverNames = listOf(SNIHostName(dotHost))
+            socket.sslParameters = params
+            socket.connect(InetSocketAddress(InetAddress.getByName(resolverIp), 853), 4000)
+            socket.startHandshake()
+            val out = socket.getOutputStream()
+            out.write((payload.size shr 8) and 0xFF)
+            out.write(payload.size and 0xFF)
+            out.write(payload)
+            out.flush()
+            val input = socket.getInputStream()
+            val hi = input.read(); val lo = input.read()
+            if (hi < 0 || lo < 0) {
+                socket.close()
+                return null
+            }
+            val len = (hi shl 8) or lo
+            val answer = ByteArray(len)
+            var read = 0
+            while (read < len) {
+                val n = input.read(answer, read, len - read)
+                if (n < 0) break
+                read += n
+            }
+            socket.close()
+            if (read == len) answer else null
         } catch (e: Exception) {
             null
         }
@@ -327,6 +480,7 @@ class DnsVpnService : VpnService() {
         }
         tun = null
         _running.value = false
+        _firewallActive.value = false
         _activeResolver.value = null
         if (userStopped) {
             getSharedPreferences("pingforge", Context.MODE_PRIVATE).edit()
@@ -408,6 +562,8 @@ class DnsVpnService : VpnService() {
         const val ACTION_STOP = "com.avapage.pingforge.STOP_DNS_BOOST"
         const val EXTRA_RESOLVER_IP = "resolver_ip"
         const val EXTRA_RESOLVER_NAME = "resolver_name"
+        const val EXTRA_FIREWALL = "firewall"
+        const val EXTRA_GAME_PACKAGE = "game_package"
         private const val CHANNEL_ID = "dnsboost"
         private const val NOTIF_ID = 1002
 
@@ -434,12 +590,26 @@ class DnsVpnService : VpnService() {
         private val _lastQueryMs = MutableStateFlow<Double?>(null)
         val lastQueryMs: StateFlow<Double?> = _lastQueryMs
         private val _error = MutableStateFlow<String?>(null)
+        private val _firewallActive = MutableStateFlow(false)
+        val firewallActive: StateFlow<Boolean> = _firewallActive
+        private val _droppedPackets = MutableStateFlow(0)
+        val droppedPackets: StateFlow<Int> = _droppedPackets
+        private val _droppedBytes = MutableStateFlow(0)
+        val droppedBytes: StateFlow<Int> = _droppedBytes
         val error: StateFlow<String?> = _error
 
-        fun start(context: Context, resolverIp: String, resolverName: String) {
+        fun start(
+            context: Context,
+            resolverIp: String,
+            resolverName: String,
+            firewall: Boolean = false,
+            gamePackage: String? = null,
+        ) {
             val intent = Intent(context, DnsVpnService::class.java)
                 .putExtra(EXTRA_RESOLVER_IP, resolverIp)
                 .putExtra(EXTRA_RESOLVER_NAME, resolverName)
+                .putExtra(EXTRA_FIREWALL, firewall)
+                .putExtra(EXTRA_GAME_PACKAGE, gamePackage)
             context.startService(intent)
         }
 
@@ -460,6 +630,17 @@ data class ParsedUdpPacket(
 )
 
 /** Parses an IPv4/UDP packet. Returns null unless it is UDP to port 53. */
+/** In-place IPv4 UDP/53 check, no allocation. */
+fun isDnsPacket(data: ByteArray, length: Int): Boolean {
+    if (length < 28) return false
+    if ((data[0].toInt() ushr 4) != 4) return false
+    val ihl = (data[0].toInt() and 0x0F) * 4
+    if (ihl < 20 || length < ihl + 8) return false
+    if ((data[9].toInt() and 0xFF) != 17) return false
+    val dstPort = ((data[ihl + 2].toInt() and 0xFF) shl 8) or (data[ihl + 3].toInt() and 0xFF)
+    return dstPort == 53
+}
+
 fun parseUdpDnsPacket(packet: ByteArray): ParsedUdpPacket? {
     if (packet.size < 28) return null
     val version = (packet[0].toInt() shr 4) and 0xF

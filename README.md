@@ -133,6 +133,34 @@ and steady, pick a closer region. If it spikes, PingForge will show you
 where, and Duel Mode will prove which fix worked. That is the whole
 product: measure, autopsy, fix, prove it.
 
+## v1.2: upgrades that actually drop spikes
+
+- **Match Firewall.** Opt-in match mode: your game (Mobile Legends, PUBG
+  Mobile, Free Fire, COD Mobile, Honor of Kings, Wild Rift and regional
+  variants) bypasses the tunnel completely at zero added ms, while every
+  other app's IPv4 background traffic is paused and counted, killing
+  self-inflicted bufferbloat from updates and cloud backups mid-match.
+  Honest trades are stated in the app: push notifications wait, IPv6
+  background traffic is not paused, the game bypasses DNS optimization in
+  this mode, and captive-portal Wi-Fi suspends the firewall automatically.
+- **Edge Race.** Resolvers raced by lookup time plus latency to the edge
+  IP they actually hand back, because EDNS Client Subnet can route a
+  Jakarta player to Singapore or Tokyo depending on resolver.
+- **Serve-stale DNS cache, hedged queries, DoT fallback.** Expired
+  answers served instantly while refreshing in background; a parallel
+  query fires if the active resolver is silent for 25 ms; DNS-over-TLS
+  fallback when carriers block or intercept UDP 53. Optional AAAA
+  suppression for networks with broken IPv6 peering.
+- **Adaptive keepalive probing.** The heartbeat probes for the longest
+  interval that keeps the radio awake, skips when real traffic already
+  moved, and pauses with the screen off.
+- **UDP/STUN game-packet probe.** Real UDP jitter and burst loss, the way
+  MOBA and FPS netcode feels it, not just TCP 443.
+- **Wi-Fi channel advisor, band-flap detection, pre-match check.** Exact
+  least-crowded 2.4 GHz channel from a live scan, Black Box alerts when
+  your phone bounces between bands, and a READY or WAIT verdict before
+  you queue ranked.
+
 ## PingForge vs typical game booster apps
 
 | Feature | Typical booster | PingForge |

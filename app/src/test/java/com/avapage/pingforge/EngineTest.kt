@@ -130,3 +130,83 @@ class EngineTest {
         assertFalse(isResolverWin(null, 20.0))
     }
 }
+
+class EngineTestV12 {
+    @org.junit.Test
+    fun dnsARecordsParse() {
+        // Response: id, flags, qd=1 an=1, question www(3)example(7)com(0) A IN,
+        // answer pointer c00c, A IN ttl 60 rdlen 4, 93.184.216.34
+        val resp = byteArrayOf(
+            0x12, 0x34, 0x81.toByte(), 0x80.toByte(), 0, 1, 0, 1, 0, 0, 0, 0,
+            3, 'w'.code.toByte(), 'w'.code.toByte(), 'w'.code.toByte(),
+            7, 'e'.code.toByte(), 'x'.code.toByte(), 'a'.code.toByte(), 'm'.code.toByte(),
+            'p'.code.toByte(), 'l'.code.toByte(), 'e'.code.toByte(),
+            3, 'c'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(), 0,
+            0, 1, 0, 1,
+            0xC0.toByte(), 0x0C, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4,
+            93, 184.toByte(), 216.toByte(), 34,
+        )
+        org.junit.Assert.assertEquals(listOf("93.184.216.34"), parseDnsARecords(resp))
+        org.junit.Assert.assertEquals(1, dnsQueryType(buildDnsQuery(7, "example.com")))
+    }
+
+    @org.junit.Test
+    fun emptyDnsResponseShape() {
+        val query = buildDnsQuery(9, "example.com", qtype = 28)
+        org.junit.Assert.assertEquals(28, dnsQueryType(query))
+        val resp = buildEmptyDnsResponse(query)
+        org.junit.Assert.assertTrue(resp[2].toInt() and 0x80 != 0)
+        org.junit.Assert.assertEquals(0, resp[7].toInt())
+    }
+
+    @org.junit.Test
+    fun stunRoundTrip() {
+        val txId = ByteArray(12) { it.toByte() }
+        val req = buildStunBindingRequest(txId)
+        org.junit.Assert.assertEquals(20, req.size)
+        org.junit.Assert.assertEquals(0x21, req[4].toInt() and 0xFF)
+        val resp = req.copyOf()
+        resp[0] = 0x01; resp[1] = 0x01
+        org.junit.Assert.assertTrue(isStunBindingResponse(resp, resp.size, txId))
+        org.junit.Assert.assertFalse(isStunBindingResponse(req, req.size, txId))
+    }
+
+    @org.junit.Test
+    fun channelRecommendation() {
+        // Crowded channel 1 and 6, empty 11
+        val aps = listOf(
+            ScanAp("a", 2412, -50), ScanAp("b", 2417, -55),
+            ScanAp("c", 2437, -60),
+            ScanAp("d", 5180, -45),
+        )
+        val (best, scores) = recommend24Channel(aps)
+        org.junit.Assert.assertEquals(11, best)
+        org.junit.Assert.assertTrue((scores[1] ?: 0) > (scores[11] ?: 0))
+        org.junit.Assert.assertEquals(6, wifiChannel(2437))
+        org.junit.Assert.assertEquals(36, wifiChannel(5180))
+    }
+
+    @org.junit.Test
+    fun serveStaleReturnsExpired() {
+        val cache = DnsCache(ttlMs = 1000)
+        val query = buildDnsQuery(3, "example.com")
+        val answer = buildDnsQuery(3, "example.com")
+        cache.put(query, answer, now = 0)
+        org.junit.Assert.assertNull(cache.get(query, now = 2000))
+        org.junit.Assert.assertNotNull(cache.getStale(query, now = 2000))
+        org.junit.Assert.assertNull(cache.getStale(query, now = 400_000))
+    }
+
+    @org.junit.Test
+    fun dnsPacketFastCheck() {
+        val payload = buildDnsQuery(1, "example.com")
+        val packet = buildUdpPacket(
+            byteArrayOf(10, 0, 0, 2), byteArrayOf(8, 8, 8, 8), 5353, 53, payload
+        )
+        org.junit.Assert.assertTrue(isDnsPacket(packet, packet.size))
+        val other = buildUdpPacket(
+            byteArrayOf(10, 0, 0, 2), byteArrayOf(8, 8, 8, 8), 5353, 443, payload
+        )
+        org.junit.Assert.assertFalse(isDnsPacket(other, other.size))
+    }
+}

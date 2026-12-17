@@ -217,7 +217,7 @@ val RESOLVERS = listOf(
 
 data class DnsResult(val resolver: DnsResolver, val medianMs: Double?, val samples: List<Double?>)
 
-fun buildDnsQuery(id: Int, qname: String): ByteArray {
+fun buildDnsQuery(id: Int, qname: String, qtype: Int = 1): ByteArray {
     val labels = qname.trim('.').split('.')
     var size = 12 + 1 + 4
     for (l in labels) size += 1 + l.length
@@ -231,7 +231,7 @@ fun buildDnsQuery(id: Int, qname: String): ByteArray {
         for (c in l) buf[pos++] = c.code.toByte()
     }
     buf[pos++] = 0
-    buf[pos++] = 0; buf[pos++] = 1 // QTYPE A
+    buf[pos++] = (qtype shr 8).toByte(); buf[pos++] = qtype.toByte() // QTYPE
     buf[pos++] = 0; buf[pos] = 1   // QCLASS IN
     return buf
 }
@@ -294,6 +294,7 @@ data class DiagInfo(
     val mtu: Int,
     val gateway: String?,
     val wifiSsid: String?,
+    val wifiBssid: String? = null,
     val wifiRssiDbm: Int?,
     val wifiLinkMbps: Int?,
     val wifiFreqMhz: Int?,
@@ -333,6 +334,7 @@ fun readDiagnostics(context: Context): DiagInfo {
         mtu = lp?.mtu ?: 0,
         gateway = lp?.routes?.firstOrNull { it.isDefaultRoute }?.gateway?.hostAddress,
         wifiSsid = wi?.ssid?.trim('"')?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" },
+        wifiBssid = wi?.bssid?.takeIf { it.isNotEmpty() && it != "02:00:00:00:00:00" },
         wifiRssiDbm = wi?.rssi?.takeIf { it != -127 },
         wifiLinkMbps = wi?.linkSpeed?.takeIf { it > 0 },
         wifiFreqMhz = wi?.frequency?.takeIf { it > 0 },
@@ -650,4 +652,220 @@ fun genreReadiness(stats: PingStats?): List<GenreVerdict> {
         GenreVerdict("Battle Royale (PUBGM, FF)", verdict(90.0, 20.0, 2.0), why(90.0)),
         GenreVerdict("Racing / Fighting", verdict(60.0, 10.0, 1.0), why(60.0)),
     )
+}
+
+// ---------- Edge race: resolver choice by resolved server ping ----------
+
+/** Parses A records from a DNS response. Pure, unit-tested. */
+fun parseDnsARecords(data: ByteArray, length: Int = data.size): List<String> {
+    if (length < 12) return emptyList()
+    val qd = ((data[4].toInt() and 0xFF) shl 8) or (data[5].toInt() and 0xFF)
+    val an = ((data[6].toInt() and 0xFF) shl 8) or (data[7].toInt() and 0xFF)
+    var pos = 12
+    fun skipName(p: Int): Int {
+        var i = p
+        while (i < length) {
+            val len = data[i].toInt() and 0xFF
+            if (len == 0) return i + 1
+            if (len and 0xC0 == 0xC0) return i + 2 // compression pointer
+            i += 1 + len
+        }
+        return i
+    }
+    repeat(qd) {
+        pos = skipName(pos) + 4
+        if (pos > length) return emptyList()
+    }
+    val out = mutableListOf<String>()
+    repeat(an) {
+        pos = skipName(pos)
+        if (pos + 10 > length) return out
+        val type = ((data[pos].toInt() and 0xFF) shl 8) or (data[pos + 1].toInt() and 0xFF)
+        val rdlen = ((data[pos + 8].toInt() and 0xFF) shl 8) or (data[pos + 9].toInt() and 0xFF)
+        pos += 10
+        if (type == 1 && rdlen == 4 && pos + 4 <= length) {
+            out += (0..3).joinToString(".") { (data[pos + it].toInt() and 0xFF).toString() }
+        }
+        pos += rdlen
+        if (pos > length) return out
+    }
+    return out
+}
+
+/** QTYPE of the first question in a DNS query, or null. */
+fun dnsQueryType(query: ByteArray): Int? {
+    if (query.size < 17) return null
+    var pos = 12
+    while (pos < query.size) {
+        val len = query[pos].toInt() and 0xFF
+        if (len == 0) {
+            pos++
+            break
+        }
+        pos += 1 + len
+    }
+    if (pos + 2 > query.size) return null
+    return ((query[pos].toInt() and 0xFF) shl 8) or (query[pos + 1].toInt() and 0xFF)
+}
+
+/** Empty NOERROR response, used to suppress AAAA when IPv6 is slower. */
+fun buildEmptyDnsResponse(query: ByteArray): ByteArray {
+    val resp = query.copyOf()
+    if (resp.size >= 12) {
+        resp[2] = (resp[2].toInt() or 0x80).toByte() // QR
+        resp[3] = (resp[3].toInt() or 0x80).toByte() // RA, rcode 0
+        resp[6] = 0; resp[7] = 0 // ANCOUNT 0
+        resp[8] = 0; resp[9] = 0
+        resp[10] = 0; resp[11] = 0
+    }
+    return resp
+}
+
+suspend fun dnsResolveA(serverIp: String, qname: String): Pair<Double, List<String>>? =
+    withContext(Dispatchers.IO) {
+        try {
+            DatagramSocket().use { socket ->
+                socket.soTimeout = 2500
+                val id = (System.nanoTime() and 0xFFFF).toInt()
+                val query = buildDnsQuery(id, qname)
+                val dest = InetSocketAddress(InetAddress.getByName(serverIp), 53)
+                val start = System.nanoTime()
+                socket.send(DatagramPacket(query, query.size, dest))
+                val buf = ByteArray(4096)
+                val resp = DatagramPacket(buf, buf.size)
+                socket.receive(resp)
+                val ms = (System.nanoTime() - start) / 1_000_000.0
+                if (!isValidDnsResponse(buf, resp.length, id)) null
+                else ms to parseDnsARecords(buf, resp.length)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+data class EdgeResult(
+    val resolver: DnsResolver,
+    val lookupMs: Double?,
+    val edgeIp: String?,
+    val edgeMs: Double?,
+) {
+    val totalMs: Double? get() = if (lookupMs != null && edgeMs != null) lookupMs + edgeMs else null
+}
+
+/**
+ * Races resolvers by the latency of the edge IP they hand back, not just
+ * lookup speed. EDNS Client Subnet means different resolvers can send a
+ * Jakarta player to Singapore or to Tokyo for the same hostname.
+ */
+suspend fun edgeRace(domains: List<String> = listOf("www.youtube.com", "www.google.com")): List<EdgeResult> =
+    coroutineScope {
+        RESOLVERS.map { resolver ->
+            async {
+                var best: EdgeResult? = null
+                for (domain in domains) {
+                    val resolved = dnsResolveA(resolver.ip, domain) ?: continue
+                    val ip = resolved.second.firstOrNull() ?: continue
+                    val samples = mutableListOf<Double?>()
+                    tcpPingStream(ip, 443, 3, intervalMs = 150) { samples += it }
+                    val edgeMs = computeStats(samples).avgMs
+                    val candidate = EdgeResult(resolver, resolved.first, ip, edgeMs)
+                    if (best == null || (candidate.totalMs ?: Double.MAX_VALUE) <
+                        (best!!.totalMs ?: Double.MAX_VALUE)
+                    ) best = candidate
+                }
+                best ?: EdgeResult(resolver, null, null, null)
+            }
+        }.map { it.await() }.sortedBy { it.totalMs ?: Double.MAX_VALUE }
+    }
+
+// ---------- UDP / STUN probe: game-like packets ----------
+
+fun buildStunBindingRequest(txId: ByteArray): ByteArray {
+    val packet = ByteArray(20)
+    packet[0] = 0x00; packet[1] = 0x01 // Binding Request
+    packet[4] = 0x21; packet[5] = 0x12; packet[6] = 0xA4; packet[7] = 0x42 // magic cookie
+    txId.copyInto(packet, 8, 0, minOf(12, txId.size))
+    return packet
+}
+
+fun isStunBindingResponse(data: ByteArray, length: Int, txId: ByteArray): Boolean {
+    if (length < 20) return false
+    if (data[0].toInt() != 0x01 || data[1].toInt() != 0x01) return false // Binding Success
+    if (data[4].toInt() and 0xFF != 0x21 || data[5].toInt() and 0xFF != 0x12) return false
+    for (i in 0 until 12) {
+        if (data[8 + i] != txId[i]) return false
+    }
+    return true
+}
+
+data class UdpProbeResult(val server: String, val stats: PingStats)
+
+suspend fun stunProbe(host: String, port: Int, count: Int = 10): UdpProbeResult =
+    withContext(Dispatchers.IO) {
+        val samples = mutableListOf<Double?>()
+        val addr = try {
+            InetAddress.getByName(host)
+        } catch (e: Exception) {
+            null
+        }
+        if (addr == null) {
+            repeat(count) { samples += null }
+            return@withContext UdpProbeResult("$host:$port", computeStats(samples))
+        }
+        val socket = DatagramSocket()
+        socket.soTimeout = 2000
+        repeat(count) { i ->
+            val sample: Double? = try {
+                run {
+                    val txId = ByteArray(12) { (System.nanoTime() shr (it * 5)).toByte() }
+                    val request = buildStunBindingRequest(txId)
+                    val start = System.nanoTime()
+                    socket.send(DatagramPacket(request, request.size, InetSocketAddress(addr, port)))
+                    val buf = ByteArray(512)
+                    val resp = DatagramPacket(buf, buf.size)
+                    socket.receive(resp)
+                    val ms = (System.nanoTime() - start) / 1_000_000.0
+                    if (isStunBindingResponse(buf, resp.length, txId)) ms else null
+                }
+            } catch (e: Exception) {
+                null
+            }
+            samples += sample
+            if (i < count - 1) delay(200)
+        }
+        socket.close()
+        UdpProbeResult("$host:$port", computeStats(samples))
+    }
+
+// ---------- Wi-Fi channel recommendation ----------
+
+data class ScanAp(val ssid: String, val freqMhz: Int, val rssiDbm: Int)
+
+fun wifiChannel(freqMhz: Int): Int = when {
+    freqMhz in 2412..2472 -> (freqMhz - 2407) / 5
+    freqMhz == 2484 -> 14
+    freqMhz in 5000..5900 -> (freqMhz - 5000) / 5
+    freqMhz in 5955..7115 -> (freqMhz - 5950) / 5
+    else -> 0
+}
+
+/**
+ * Scores 2.4 GHz channels 1/6/11 by overlapping AP signal strength and
+ * returns the least crowded, with the score table. Pure, unit-tested.
+ */
+fun recommend24Channel(aps: List<ScanAp>): Pair<Int, Map<Int, Int>> {
+    val scores = mutableMapOf(1 to 0, 6 to 0, 11 to 0)
+    for (ap in aps) {
+        val ch = wifiChannel(ap.freqMhz)
+        if (ch !in 1..14) continue
+        val weight = (ap.rssiDbm + 100).coerceIn(1, 70)
+        for (candidate in listOf(1, 6, 11)) {
+            val distance = kotlin.math.abs(ch - candidate)
+            if (distance < 5) {
+                scores[candidate] = (scores[candidate] ?: 0) + weight * (5 - distance) / 5
+            }
+        }
+    }
+    val best = scores.entries.minByOrNull { it.value }?.key ?: 1
+    return best to scores
 }

@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.TrafficStats
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -56,7 +57,28 @@ class GameModeService : Service() {
         if (loop?.isActive != true) {
             loop = scope.launch {
                 val recent = ArrayDeque<Double>()
+                // Probe the longest heartbeat interval that keeps the
+                // radio awake: grow while ping stays calm, snap back to
+                // 1s on any spike or timeout. Skip heartbeats entirely
+                // when real traffic already kept the radio busy, and
+                // pause while the screen is off.
+                var intervalMs = 2000L
+                var lastRx = TrafficStats.getTotalRxBytes()
+                var lastTx = TrafficStats.getTotalTxBytes()
                 while (true) {
+                    val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                    if (!pm.isInteractive) {
+                        delay(10_000)
+                        continue
+                    }
+                    val rx = TrafficStats.getTotalRxBytes()
+                    val tx = TrafficStats.getTotalTxBytes()
+                    val moved = (rx - lastRx) + (tx - lastTx)
+                    lastRx = rx; lastTx = tx
+                    if (moved > 50_000) {
+                        delay(intervalMs)
+                        continue
+                    }
                     val ms = icmpPingOnce("1.1.1.1", timeoutSec = 2)
                     _lastPing.value = ms
                     if (ms != null) {
@@ -75,11 +97,20 @@ class GameModeService : Service() {
                             else -> "Ping ${ms.toInt()} ms"
                         }
                     )
-                    // Adaptive keepalive: unstable link gets a 1s heartbeat
-                    // so the radio never sleeps; calm link relaxes to 3s
-                    // to save battery. Live optimizing, not a fixed timer.
-                    val unstable = ms == null || (jitter ?: 0.0) > 15.0 || (avg ?: 0.0) > 120.0
-                    delay(if (unstable) 1000 else 3000)
+                    val unstable = ms == null || (jitter ?: 0.0) > 15.0 ||
+                        (avg != null && ms != null && ms > avg + 40)
+                    intervalMs = if (unstable) {
+                        if (intervalMs > 1000) {
+                            OptimizerEvents.log(
+                                this@GameModeService,
+                                "Keepalive tightened to 1s after spike (was ${intervalMs / 1000}s)"
+                            )
+                        }
+                        1000L
+                    } else {
+                        (intervalMs + 1000).coerceAtMost(8000L)
+                    }
+                    delay(intervalMs)
                 }
             }
         }

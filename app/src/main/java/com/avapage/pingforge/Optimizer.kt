@@ -94,6 +94,23 @@ class DnsCache(private val ttlMs: Long = 30_000, private val maxEntries: Int = 5
         return answer
     }
 
+    /** Expired but recent answer for serve-stale (RFC 8767 style). */
+    @Synchronized
+    fun getStale(query: ByteArray, now: Long = System.currentTimeMillis()): ByteArray? {
+        val k = key(query) ?: return null
+        val entry = map[k] ?: return null
+        if (now > entry.expiresAt + 300_000) {
+            map.remove(k)
+            return null
+        }
+        val answer = entry.answer.copyOf()
+        if (answer.size >= 2 && query.size >= 2) {
+            answer[0] = query[0]
+            answer[1] = query[1]
+        }
+        return answer
+    }
+
     @Synchronized
     fun put(query: ByteArray, answer: ByteArray, now: Long = System.currentTimeMillis()) {
         val k = key(query) ?: return

@@ -86,6 +86,28 @@ private val Bad = Color(0xFFFF4D5E)
 private val TextMain = Color(0xFFE8EEF6)
 private val TextDim = Color(0xFF8CA0B8)
 
+val KNOWN_GAMES = listOf(
+    "Mobile Legends" to "com.mobile.legends",
+    "PUBG Mobile" to "com.tencent.ig",
+    "Free Fire" to "com.dts.freefireth",
+    "Free Fire MAX" to "com.dts.freefiremax",
+    "COD Mobile" to "com.activision.callofduty.shooter",
+    "Honor of Kings" to "com.levelinfinite.sgameGlobal",
+    "Wild Rift" to "com.riotgames.league.wildrift",
+    "Genshin Impact" to "com.miHoYo.GenshinImpact",
+    "Roblox" to "com.roblox.client",
+    "Clash of Clans" to "com.supercell.clashofclans",
+    "Clash Royale" to "com.supercell.clashroyale",
+    "EA FC Mobile" to "com.ea.gp.fifamobile",
+    "Mobile Legends VN" to "com.vng.mlbbvn",
+    "PUBG Mobile KR" to "com.pubg.krmobile",
+    "PUBG Mobile VN" to "com.vng.pubgmobile",
+    "BGMI" to "com.pubg.imobile",
+    "COD Mobile Garena" to "com.garena.game.codm",
+    "COD Mobile VN" to "com.vng.codmvn",
+    "Roblox VN" to "com.roblox.client.vnggames",
+)
+
 data class Sample(val ms: Double?, val at: Long)
 data class HistoryEntry(
     val at: Long, val label: String, val avg: Double,
@@ -436,9 +458,48 @@ fun PingForgeMain() {
     var proofBeforePing by remember { mutableStateOf<Double?>(null) }
     var proofAfterPing by remember { mutableStateOf<Double?>(null) }
     var showTerms by remember { mutableStateOf(false) }
+    val firewallActive by DnsVpnService.firewallActive.collectAsState()
+    val droppedPackets by DnsVpnService.droppedPackets.collectAsState()
+    val droppedBytes by DnsVpnService.droppedBytes.collectAsState()
+    var firewallWanted by remember {
+        mutableStateOf(
+            context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+                .getBoolean("boost_firewall", false)
+        )
+    }
+    var selectedGame by remember {
+        mutableStateOf(
+            context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+                .getString("boost_game_package", null)
+        )
+    }
+    var suppressAaaa by remember {
+        mutableStateOf(
+            context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+                .getBoolean("suppress_aaaa", false)
+        )
+    }
+    var edgeResults by remember { mutableStateOf<List<EdgeResult>>(emptyList()) }
+    var edgeRunning by remember { mutableStateOf(false) }
+    var udpResults by remember { mutableStateOf<List<UdpProbeResult>>(emptyList()) }
+    var udpRunning by remember { mutableStateOf(false) }
+    var prematchVerdict by remember { mutableStateOf("") }
+    var prematchRunning by remember { mutableStateOf(false) }
+    var channelAdvice by remember { mutableStateOf("") }
+    val flapEvents = remember { mutableStateListOf<String>() }
+    val installedGames = remember {
+        KNOWN_GAMES.filter { (_, pkg) ->
+            try {
+                context.packageManager.getPackageInfo(pkg, 0)
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+    }
 
     fun startBoostServices(resolver: DnsResolver) {
-        DnsVpnService.start(context, resolver.ip, resolver.name)
+        DnsVpnService.start(context, resolver.ip, resolver.name, firewallWanted, selectedGame)
         GameModeService.start(context)
         val prefs = context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -568,11 +629,31 @@ fun PingForgeMain() {
         samples.clear()
         monitoring = true
         monitorJob = scope.launch {
+            var lastFreq = readDiagnostics(context).wifiFreqMhz
+            var lastBssid = readDiagnostics(context).wifiBssid
             while (isActive) {
                 probeStream(target, 20) { ms ->
                     samples.add(Sample(ms, System.currentTimeMillis()))
                     while (samples.size > 120) samples.removeAt(0)
                 }
+                val now = readDiagnostics(context)
+                if (now.transport == "Wi-Fi" && lastFreq != null && now.wifiFreqMhz != null &&
+                    now.wifiFreqMhz != lastFreq
+                ) {
+                    val event = "${timeOf(System.currentTimeMillis())} BAND FLAP " +
+                        "${lastFreq} MHz -> ${now.wifiFreqMhz} MHz, this causes jitter spikes"
+                    flapEvents.add(0, event)
+                    OptimizerEvents.log(context, event)
+                } else if (now.transport == "Wi-Fi" && lastBssid != null &&
+                    now.wifiBssid != null && now.wifiBssid != lastBssid
+                ) {
+                    val event = "${timeOf(System.currentTimeMillis())} AP ROAM, access point changed mid-session"
+                    flapEvents.add(0, event)
+                    OptimizerEvents.log(context, event)
+                }
+                lastFreq = now.wifiFreqMhz
+                lastBssid = now.wifiBssid
+                diag = now
                 delay(400)
             }
         }
@@ -663,6 +744,82 @@ fun PingForgeMain() {
                                 color = TextDim, fontSize = 11.sp
                             )
                         }
+                    }
+
+
+                    PanelBox {
+                        SectionTitle(
+                            "MATCH FIREWALL",
+                            "Biggest spike killer on congested Wi-Fi: your game bypasses the tunnel completely at zero added ms, and every other app's IPv4 background traffic is paused during the match so Play Store updates and cloud backups cannot saturate your uplink. Honest trades: in this mode the game also bypasses DNS optimization (one tunnel cannot do both), background apps and push notifications wait, IPv6 background traffic is not paused, game login through Google services may fail, and never combine this with Android Block connections without VPN."
+                        )
+                        if (installedGames.isEmpty()) {
+                            Text(
+                                "No known game detected. Pick your game after installing it, or firewall will pause everything except PingForge.",
+                                color = Warn, fontSize = 12.sp
+                            )
+                        } else {
+                            Text("YOUR GAME (bypasses tunnel)", color = TextDim, fontSize = 11.sp, letterSpacing = 2.sp)
+                            Spacer(Modifier.height(6.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                itemsIndexed(installedGames) { _, game ->
+                                    Chip(game.first, selectedGame == game.second) {
+                                        selectedGame = game.second
+                                        context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+                                            .edit().putString("boost_game_package", game.second).apply()
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        if (firewallActive) {
+                            Text(
+                                "FIREWALL ON · dropped $droppedPackets background packets (${droppedBytes / 1024} KB paused)",
+                                color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        ActionButton(
+                            if (firewallWanted) "MATCH FIREWALL: ON (tap to turn off)" else "MATCH FIREWALL: OFF (tap to turn on)",
+                            danger = firewallWanted,
+                        ) {
+                            firewallWanted = !firewallWanted
+                            context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+                                .edit().putBoolean("boost_firewall", firewallWanted).apply()
+                            if (boostRunning) {
+                                val prefs = context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+                                DnsVpnService.start(
+                                    context,
+                                    prefs.getString("boost_resolver_ip", "1.1.1.1") ?: "1.1.1.1",
+                                    prefs.getString("boost_resolver_name", "Cloudflare") ?: "Cloudflare",
+                                    firewallWanted,
+                                    selectedGame,
+                                )
+                            } else {
+                                boostPhase = if (firewallWanted) {
+                                    "Match Firewall armed. It engages when you Activate Boost."
+                                } else {
+                                    "Match Firewall off. Boost stays DNS-only."
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        GhostButton(
+                            if (suppressAaaa) "Suppress IPv6 (AAAA) answers: ON" else "Suppress IPv6 (AAAA) answers: OFF"
+                        ) {
+                            suppressAaaa = !suppressAaaa
+                            context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+                                .edit().putBoolean("suppress_aaaa", suppressAaaa).apply()
+                            OptimizerEvents.log(
+                                context,
+                                if (suppressAaaa) "AAAA suppression ON: apps forced to IPv4, avoids broken IPv6 peering stalls"
+                                else "AAAA suppression OFF: IPv6 answers restored"
+                            )
+                        }
+                        Text(
+                            "Turn AAAA suppression on only if IPv6 on your network is slower or broken. It applies live while Boost runs.",
+                            color = TextDim, fontSize = 11.sp
+                        )
                     }
 
                     PanelBox {
@@ -835,6 +992,78 @@ fun PingForgeMain() {
                                         fontFamily = FontFamily.Monospace,
                                     )
                                 }
+                            }
+                        }
+                    }
+
+
+                    if (flapEvents.isNotEmpty()) {
+                        PanelBox {
+                            SectionTitle("BAND FLAPPING DETECTED", "Your phone is bouncing between Wi-Fi bands or access points mid-session. Each bounce is a jitter spike. Fix: forget the 2.4 GHz network name, or move closer to the router.")
+                            flapEvents.take(6).forEach { event ->
+                                Text(event, color = Bad, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(vertical = 2.dp))
+                            }
+                        }
+                    }
+
+                    PanelBox {
+                        SectionTitle(
+                            "PRE-MATCH CHECK",
+                            "Before you queue ranked: 10 probes plus connection X-ray, one verdict."
+                        )
+                        if (prematchVerdict.isNotEmpty()) {
+                            Text(prematchVerdict, color = TextMain, fontSize = 13.sp)
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        ActionButton(if (prematchRunning) "CHECKING..." else "RUN PRE-MATCH CHECK", enabled = !prematchRunning) {
+                            prematchRunning = true
+                            scope.launch {
+                                diag = readDiagnostics(context)
+                                val collected = mutableListOf<Double?>()
+                                probeStream(target, 10) { collected += it }
+                                val st = computeStats(collected)
+                                val problems = mutableListOf<String>()
+                                if ((st.jitterMs ?: 0.0) > 15) problems += "jitter ${fmtMs(st.jitterMs)}"
+                                if (st.lossPct > 2) problems += "loss ${fmt1(st.lossPct)}%"
+                                if ((st.avgMs ?: 0.0) > 120) problems += "avg ping ${fmtMs(st.avgMs)}"
+                                if (diag.transport == "Wi-Fi" && (diag.wifiFreqMhz ?: 0) in 2000..3000) {
+                                    problems += "crowded 2.4 GHz band"
+                                }
+                                if (diag.transport == "Wi-Fi" && (diag.wifiRssiDbm ?: 0) in -100..-71) {
+                                    problems += "weak Wi-Fi ${diag.wifiRssiDbm} dBm"
+                                }
+                                if (flapEvents.isNotEmpty()) problems += "recent band flapping"
+                                prematchVerdict = if (problems.isEmpty()) {
+                                    "READY TO QUEUE. ${diag.transport}, avg ${fmtMs(st.avgMs)}, jitter ${fmtMs(st.jitterMs)}, loss ${fmt1(st.lossPct)}%, grade ${st.grade}. Boost ${if (boostRunning) "ON" else "OFF, consider activating"}."
+                                } else {
+                                    "WAIT. Problems: ${problems.joinToString(", ")}. Grade ${st.grade} on ${diag.transport}. Fix first or Duel-test the other connection before ranked."
+                                }
+                                prematchRunning = false
+                            }
+                        }
+                    }
+
+                    PanelBox {
+                        SectionTitle(
+                            "UDP GAME-PACKET PROBE",
+                            "TCP 443 can be SYN-proxied or queued differently than real game packets. STUN probes send actual UDP like MOBA and FPS netcode, measuring jitter and burst loss the way your game feels it."
+                        )
+                        udpResults.forEach { r ->
+                            RowKV(
+                                r.server,
+                                "avg ${fmtMs(r.stats.avgMs)} · jit ${fmtMs(r.stats.jitterMs)} · loss ${fmt1(r.stats.lossPct)}% · ${r.stats.grade}"
+                            )
+                        }
+                        if (udpResults.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                        ActionButton(if (udpRunning) "PROBING UDP..." else "RUN UDP / STUN PROBE", enabled = !udpRunning) {
+                            udpRunning = true
+                            scope.launch {
+                                udpResults = listOf(
+                                    stunProbe("stun.l.google.com", 19302, 10),
+                                    stunProbe("stun.cloudflare.com", 3478, 10),
+                                )
+                                udpRunning = false
                             }
                         }
                     }
@@ -1032,6 +1261,52 @@ fun PingForgeMain() {
                         GhostButton("Refresh X-ray") { diag = readDiagnostics(context) }
                     }
 
+
+                    PanelBox {
+                        SectionTitle(
+                            "WI-FI CHANNEL ADVISOR",
+                            "Scans nearby networks and scores 2.4 GHz channels 1, 6 and 11 by overlapping signal strength. Needs location permission; Android throttles scans, so results may be a minute old."
+                        )
+                        if (channelAdvice.isNotEmpty()) {
+                            Text(channelAdvice, color = TextMain, fontSize = 13.sp)
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        ActionButton("SCAN AND RECOMMEND CHANNEL") {
+                            val wifi = context.applicationContext
+                                .getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+                            @Suppress("DEPRECATION")
+                            val started = try { wifi.startScan() } catch (e: Exception) { false }
+                            scope.launch {
+                                if (started) delay(2500)
+                                val results = try {
+                                    @Suppress("DEPRECATION")
+                                    wifi.scanResults ?: emptyList()
+                                } catch (e: Exception) {
+                                    emptyList()
+                                }
+                                if (results.isEmpty()) {
+                                    channelAdvice = "No scan results. Grant location permission, turn Location on, and wait a minute between scans (Android throttle)."
+                                } else {
+                                    val aps = results.map {
+                                        ScanAp(it.SSID ?: "", it.frequency, it.level)
+                                    }
+                                    val (best, scores) = recommend24Channel(aps)
+                                    val current = diag.wifiFreqMhz?.let { wifiChannel(it) }
+                                    val ageSec = ((android.os.SystemClock.elapsedRealtime() * 1000 - (results.maxOfOrNull { it.timestamp } ?: 0)) / 1_000_000).coerceAtLeast(0)
+                                    channelAdvice = "Scanned ${aps.size} networks (results ${ageSec}s old). Crowding scores (lower is better): " +
+                                        "ch1=${scores[1]}, ch6=${scores[6]}, ch11=${scores[11]}. " +
+                                        "Set your router 2.4 GHz channel to $best." +
+                                        if (current != null && current in 1..14) {
+                                            " You are currently on channel $current" +
+                                                if (current == best) ", already optimal." else ", switching should cut jitter."
+                                        } else {
+                                            " Better still: play on 5 GHz if your router offers it."
+                                        }
+                                }
+                            }
+                        }
+                    }
+
                     PanelBox {
                         SectionTitle("RANKED FIXES", "Highest impact first, based on your actual connection.")
                         rankedFixes(diag, if (samples.isEmpty()) null else stats, dnsResults.firstOrNull()).forEach { fix ->
@@ -1208,6 +1483,53 @@ fun PingForgeMain() {
                             }
                         }
                     }
+
+                    PanelBox {
+                        SectionTitle(
+                            "EDGE RACE: RESOLVER BY GAME SERVER PING",
+                            "Fastest lookup is not the whole story. EDNS Client Subnet means one resolver can hand a Jakarta player a Singapore edge while another hands back Tokyo. This races resolvers by lookup time plus actual latency to the edge IP they return."
+                        )
+                        edgeResults.forEachIndexed { i, r ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "${i + 1}. ${r.resolver.name}",
+                                        color = if (i == 0) Accent else TextMain,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (i == 0) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                    Text(
+                                        "edge ${r.edgeIp ?: "--"}",
+                                        color = TextDim, fontSize = 11.sp, fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                                Text(
+                                    if (r.totalMs == null) "no answer"
+                                    else "${fmtMs(r.lookupMs)} lookup -> ${fmtMs(r.edgeMs)} edge",
+                                    color = TextMain, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                        }
+                        if (edgeResults.isNotEmpty()) Spacer(Modifier.height(8.dp))
+                        ActionButton(if (edgeRunning) "RACING EDGES..." else "RUN EDGE RACE", enabled = !edgeRunning) {
+                            edgeRunning = true
+                            scope.launch {
+                                edgeResults = edgeRace()
+                                edgeRunning = false
+                                val winner = edgeResults.firstOrNull { it.totalMs != null }
+                                if (winner != null) {
+                                    OptimizerEvents.log(
+                                        context,
+                                        "Edge race winner: ${winner.resolver.name}, lookup ${fmtMs(winner.lookupMs)}, edge ${fmtMs(winner.edgeMs)} via ${winner.edgeIp}"
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     PanelBox {
                         SectionTitle("HONEST DNS TRUTH")
                         Text(
