@@ -1,6 +1,11 @@
 package com.avapage.pingforge
 
 import android.Manifest
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.ContentResolver
+import android.net.VpnService
+import android.os.PowerManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -33,6 +38,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -297,8 +304,97 @@ private fun Sparkline(samples: List<Sample>) {
     }
 }
 
+
+const val TERMS_VERSION = 1
+
+val TERMS_TEXT = """
+PINGFORGE TERMS OF USE AND PRIVACY, version 1
+
+1. What PingForge does
+PingForge measures your connection (ping, jitter, packet loss, DNS speed, bufferbloat, route), diagnoses why your ms is bad, and, only when you tap Activate Boost and approve the Android VPN consent dialog, actively optimizes DNS for every app on the phone.
+
+2. The DNS Boost VPN, plainly
+Boost uses Android's VPN interface for DNS only. System DNS and apps with hardcoded DNS servers have their DNS queries intercepted inside the phone and forwarded to the fastest public resolver measured on your connection. Your game traffic, browsing, and all other traffic never enter the tunnel and are not routed through any server of ours. We operate no servers. The only parties who see your DNS queries are the public resolver you end up using (for example Cloudflare or Google), exactly as if you had set that resolver yourself. Upstream DNS forwarding is plain UDP, so your ISP can still see that DNS queries exist. If you set a strict Private DNS hostname in Android settings, Android bypasses Boost DNS and the app will warn you.
+
+3. Live optimization
+While Boost is on, PingForge re-measures resolvers about once a minute and on network changes, hot-swaps to a faster resolver when one wins repeatedly, caches DNS answers for up to 30 seconds, warms the cache for common hosts, and keeps the mobile radio awake with a small ping heartbeat. Every action is written to the optimization feed in the app. Boost can be always-on: it restarts after reboot if you left it enabled, and Android's own Always-on VPN setting can enforce it.
+
+4. Other actions Boost may take, each behind its own approval
+Do Not Disturb control (only if you grant notification policy access; your previous setting is restored when Boost stops), pausing automatic account sync while gaming (restored when Boost stops), wake lock and low-latency Wi-Fi lock, and a live-ping notification. Location permission is optional and only lets Android reveal your Wi-Fi name. Deny any approval and the rest still works.
+
+5. Data usage and battery
+The bufferbloat test transfers about 33 MB. DNS races, ping monitors, and keepalives use small amounts of data. Always-on Boost uses some battery. Nothing is collected, tracked, or sent to us. History and settings stay on your phone. The ISP Receipt only leaves the phone if you copy or share it.
+
+6. No guarantee
+PingForge cannot beat the speed of light, fix a congested ISP, or guarantee lower ping. Measurements are estimates from your device. You use the app at your own risk. To the maximum extent permitted by law, the authors are not liable for any damages from using it. The software is open source under the MIT License, provided as is without warranty.
+
+7. Acceptance
+By checking the box and tapping Accept, you agree to these terms. If the terms change materially, the app will ask again. You can stop Boost and revoke every approval at any time in Android settings.
+""".trimIndent()
+
+@Composable
+private fun TermsGate(onAccept: () -> Unit, onDecline: () -> Unit) {
+    var checked by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().background(Bg).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row {
+            Text("PING", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            Text("FORGE", color = Accent, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+        }
+        Text("Terms of Use, Privacy, and approvals", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Read this once. It explains exactly what Boost does, what it never does, and which approvals Android will ask for.",
+            color = TextDim, fontSize = 13.sp
+        )
+        Box(
+            Modifier.weight(1f).fillMaxWidth()
+                .background(Panel, RoundedCornerShape(14.dp))
+                .border(1.dp, Line, RoundedCornerShape(14.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp)
+        ) {
+            Text(TERMS_TEXT, color = TextMain, fontSize = 13.sp, lineHeight = 19.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = checked,
+                onCheckedChange = { checked = it },
+                colors = CheckboxDefaults.colors(checkedColor = Accent, checkmarkColor = Color(0xFF04241A)),
+            )
+            Text(
+                "I have read and accept the Terms of Use and Privacy notice",
+                color = TextMain, fontSize = 13.sp, modifier = Modifier.weight(1f)
+            )
+        }
+        ActionButton("ACCEPT AND CONTINUE", enabled = checked) { onAccept() }
+        GhostButton("Decline and exit") { onDecline() }
+    }
+}
+
 @Composable
 fun PingForgeApp() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("pingforge", Context.MODE_PRIVATE) }
+    var termsAccepted by remember {
+        mutableStateOf(prefs.getInt("terms_version", 0) >= TERMS_VERSION)
+    }
+    if (!termsAccepted) {
+        TermsGate(
+            onAccept = {
+                prefs.edit().putInt("terms_version", TERMS_VERSION).apply()
+                termsAccepted = true
+            },
+            onDecline = { (context as? Activity)?.finish() },
+        )
+    } else {
+        PingForgeMain()
+    }
+}
+
+@Composable
+fun PingForgeMain() {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -324,6 +420,118 @@ fun PingForgeApp() {
 
     val gameRunning by GameModeService.running.collectAsState()
     val gamePing by GameModeService.lastPing.collectAsState()
+
+    val boostRunning by DnsVpnService.running.collectAsState()
+    val boostResolver by DnsVpnService.activeResolver.collectAsState()
+    val boostQueries by DnsVpnService.queriesHandled.collectAsState()
+    val boostCacheHits by DnsVpnService.cacheHits.collectAsState()
+    val boostLastQueryMs by DnsVpnService.lastQueryMs.collectAsState()
+    val boostError by DnsVpnService.error.collectAsState()
+    val optEvents by OptimizerEvents.events.collectAsState()
+    var boostPhase by remember { mutableStateOf("") }
+    var boostBusy by remember { mutableStateOf(false) }
+    var pendingResolver by remember { mutableStateOf<DnsResolver?>(null) }
+    var proofBeforeDns by remember { mutableStateOf<Double?>(null) }
+    var proofAfterDns by remember { mutableStateOf<Double?>(null) }
+    var proofBeforePing by remember { mutableStateOf<Double?>(null) }
+    var proofAfterPing by remember { mutableStateOf<Double?>(null) }
+    var showTerms by remember { mutableStateOf(false) }
+
+    fun startBoostServices(resolver: DnsResolver) {
+        DnsVpnService.start(context, resolver.ip, resolver.name)
+        GameModeService.start(context)
+        val prefs = context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.isNotificationPolicyAccessGranted) {
+            try {
+                prefs.edit().putInt("prev_dnd_filter", nm.currentInterruptionFilter).apply()
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                OptimizerEvents.log(context, "Do Not Disturb ON for gaming (restores on stop)")
+            } catch (e: Exception) {
+                // DND is optional
+            }
+        }
+        try {
+            prefs.edit().putBoolean("prev_master_sync", ContentResolver.getMasterSyncAutomatically()).apply()
+            ContentResolver.setMasterSyncAutomatically(false)
+            OptimizerEvents.log(context, "Background account sync paused (restores on stop)")
+        } catch (e: Exception) {
+            // sync pause is optional
+        }
+        boostPhase = "Boost ON. DNS for every app now goes to ${resolver.name}, live optimizing every minute."
+        scope.launch {
+            delay(2000)
+            proofAfterDns = dnsQueryOnce(resolver.ip, "www.google.com")
+            val collected = mutableListOf<Double?>()
+            tcpPingStream("1.1.1.1", 443, 5, intervalMs = 200) { collected += it }
+            proofAfterPing = computeStats(collected).avgMs
+        }
+    }
+
+    val vpnConsentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        boostBusy = false
+        val resolver = pendingResolver
+        if (result.resultCode == Activity.RESULT_OK && resolver != null) {
+            OptimizerEvents.log(context, "VPN approval granted by user")
+            startBoostServices(resolver)
+        } else {
+            boostPhase = "VPN approval declined. Boost cannot intercept DNS without it. Tap Activate to try again."
+            OptimizerEvents.log(context, "VPN approval declined, Boost not started")
+        }
+        pendingResolver = null
+    }
+
+    fun activateBoost() {
+        if (boostBusy) return
+        boostBusy = true
+        scope.launch {
+            boostPhase = "Racing resolvers on your line..."
+            if (dnsResults.isEmpty()) dnsResults = dnsRace(3)
+            val winner = dnsResults.firstOrNull { it.medianMs != null }?.resolver
+                ?: RESOLVERS.first()
+            boostPhase = "Measuring before: current DNS and ping..."
+            diag = readDiagnostics(context)
+            val currentDns = diag.dnsServers.firstOrNull() ?: "8.8.8.8"
+            proofBeforeDns = dnsQueryOnce(currentDns, "www.google.com")
+            val collected = mutableListOf<Double?>()
+            tcpPingStream("1.1.1.1", 443, 5, intervalMs = 200) { collected += it }
+            proofBeforePing = computeStats(collected).avgMs
+            boostPhase = "Winner: ${winner.name}. Asking Android for VPN approval..."
+            val consentIntent = VpnService.prepare(context)
+            if (consentIntent == null) {
+                boostBusy = false
+                startBoostServices(winner)
+            } else {
+                pendingResolver = winner
+                vpnConsentLauncher.launch(consentIntent)
+            }
+        }
+    }
+
+    fun stopBoost() {
+        DnsVpnService.stop(context)
+        GameModeService.stop(context)
+        val prefs = context.getSharedPreferences("pingforge", Context.MODE_PRIVATE)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (nm.isNotificationPolicyAccessGranted) {
+            try {
+                nm.setInterruptionFilter(
+                    prefs.getInt("prev_dnd_filter", NotificationManager.INTERRUPTION_FILTER_ALL)
+                )
+            } catch (e: Exception) {
+                // restore is best-effort
+            }
+        }
+        try {
+            ContentResolver.setMasterSyncAutomatically(prefs.getBoolean("prev_master_sync", true))
+        } catch (e: Exception) {
+            // restore is best-effort
+        }
+        boostPhase = "Boost OFF. DNS, Do Not Disturb, and sync restored."
+        OptimizerEvents.log(context, "Boost stopped, settings restored")
+    }
 
     val stats = computeStats(samples.map { it.ms })
     val lastMs = samples.lastOrNull()?.ms
@@ -371,6 +579,7 @@ fun PingForgeApp() {
     }
 
     LaunchedEffect(tab) { diag = readDiagnostics(context) }
+    LaunchedEffect(Unit) { OptimizerEvents.load(context) }
 
     Column(Modifier.fillMaxSize().background(Bg)) {
         // Header
@@ -402,6 +611,141 @@ fun PingForgeApp() {
         ) {
             when (tab) {
                 0 -> {
+                    // BOOST: always-on live optimizing
+                    PanelBox {
+                        SectionTitle(
+                            "BOOST: ALWAYS ON, LIVE OPTIMIZING",
+                            "One tap: race resolvers, approve the Android VPN dialog once, and PingForge intercepts DNS for every app (even hardcoded 8.8.8.8), forwards to the fastest resolver, caches answers, re-races every minute and hot-swaps when a faster resolver wins, keeps the radio awake, silences notifications, and pauses background sync. Game traffic never enters the tunnel."
+                        )
+                        if (boostRunning) {
+                            Text(
+                                "ON · ${boostResolver ?: ""}",
+                                color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                StatCell("QUERIES", boostQueries.toString())
+                                StatCell("CACHE HITS", boostCacheHits.toString())
+                                StatCell("LAST DNS", fmtMs(boostLastQueryMs))
+                                StatCell("KEEPALIVE", fmtMs(gamePing))
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            ActionButton("STOP BOOST", danger = true) { stopBoost() }
+                        } else {
+                            ActionButton(if (boostBusy) "ACTIVATING..." else "ACTIVATE BOOST", enabled = !boostBusy) {
+                                activateBoost()
+                            }
+                        }
+                        if (boostPhase.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(boostPhase, color = TextDim, fontSize = 12.sp)
+                        }
+                        val err = boostError
+                        if (err != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(err, color = Bad, fontSize = 12.sp)
+                        }
+                        if (diag.privateDnsActive && diag.privateDnsHost != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Warning: strict Private DNS (${diag.privateDnsHost}) is set, Android bypasses Boost DNS. Switch Private DNS to Automatic or Off for Boost to take over.",
+                                color = Warn, fontSize = 12.sp
+                            )
+                        }
+                        if (proofBeforeDns != null || proofAfterDns != null) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("BEFORE / AFTER PROOF", color = TextDim, fontSize = 11.sp, letterSpacing = 2.sp)
+                            RowKV("DNS lookup", "${fmtMs(proofBeforeDns)} -> ${fmtMs(proofAfterDns)}")
+                            RowKV("Ping 1.1.1.1", "${fmtMs(proofBeforePing)} -> ${fmtMs(proofAfterPing)}")
+                            Text(
+                                "DNS is what Boost changes. Ping is your line and distance, Boost keeps it from spiking, it does not fake it lower.",
+                                color = TextDim, fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    PanelBox {
+                        SectionTitle(
+                            "LIVE OPTIMIZATION FEED",
+                            "Every action the optimizer takes, timestamped. No silent magic."
+                        )
+                        if (optEvents.isEmpty()) {
+                            Text("Nothing yet. Activate Boost and watch it work.", color = TextDim, fontSize = 13.sp)
+                        } else {
+                            optEvents.take(15).forEach { event ->
+                                Text(
+                                    event, color = TextMain, fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    PanelBox {
+                        SectionTitle("APPROVALS", "Every approval Android requires, its status, and where to grant it. Deny any optional one, the rest still works.")
+                        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                        val notifGranted = Build.VERSION.SDK_INT < 33 ||
+                            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                        val locationGranted =
+                            context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ApprovalRow("Terms of Use", "Accepted, version $TERMS_VERSION", true) { showTerms = !showTerms }
+                        ApprovalRow(
+                            "VPN consent (DNS Boost)",
+                            if (boostRunning) "Granted, tunnel active" else "Android asks once when you tap Activate Boost",
+                            boostRunning
+                        ) { if (!boostRunning) activateBoost() }
+                        ApprovalRow(
+                            "Notifications (live ping)",
+                            if (notifGranted) "Granted" else "Not granted yet",
+                            notifGranted
+                        ) { requestPermissions() }
+                        ApprovalRow(
+                            "Do Not Disturb control",
+                            if (nm.isNotificationPolicyAccessGranted) "Granted" else "Optional, tap to grant in Settings",
+                            nm.isNotificationPolicyAccessGranted
+                        ) {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Settings > Notifications > Do Not Disturb", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        ApprovalRow(
+                            "Battery optimization exemption",
+                            if (pm.isIgnoringBatteryOptimizations(context.packageName)) "Exempt, always-on is safe" else "Recommended for always-on",
+                            pm.isIgnoringBatteryOptimizations(context.packageName)
+                        ) { openBatteryExemption(context) }
+                        ApprovalRow(
+                            "Location (Wi-Fi name only)",
+                            if (locationGranted) "Granted" else "Optional, only reveals SSID",
+                            locationGranted
+                        ) { requestPermissions() }
+                        if (showTerms) {
+                            Spacer(Modifier.height(10.dp))
+                            Text(TERMS_TEXT, color = TextDim, fontSize = 12.sp, lineHeight = 17.sp)
+                        }
+                    }
+
+                    PanelBox {
+                        SectionTitle(
+                            "MAKE IT TRULY ALWAYS-ON",
+                            "Boost already restarts after reboot if you left it on. For Android to enforce it at system level, enable Always-on VPN for PingForge in VPN settings. Skip Block connections without VPN unless you understand it cuts internet when Boost is off."
+                        )
+                        GhostButton("Open Android VPN settings") {
+                            try {
+                                context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Settings > Network > VPN > PingForge", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
+                1 -> {
                     // FORGE: live monitor
                     PanelBox {
                         Row(
@@ -608,7 +952,7 @@ fun PingForgeApp() {
                     }
                 }
 
-                1 -> {
+                2 -> {
                     // AUTOPSY
                     val causes = autopsy(diag, if (samples.isEmpty()) null else stats, bb)
                     PanelBox {
@@ -725,7 +1069,7 @@ fun PingForgeApp() {
                     }
                 }
 
-                2 -> {
+                3 -> {
                     // DUEL
                     PanelBox {
                         SectionTitle(
@@ -785,7 +1129,7 @@ fun PingForgeApp() {
                     }
                 }
 
-                3 -> {
+                4 -> {
                     // DNS RACE
                     PanelBox {
                         SectionTitle(
@@ -937,12 +1281,12 @@ fun PingForgeApp() {
             Modifier.fillMaxWidth().background(Panel).border(1.dp, Line).padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            listOf("FORGE", "AUTOPSY", "DUEL", "DNS", "ROUTE").forEachIndexed { i, label ->
+            listOf("BOOST", "FORGE", "AUTOPSY", "DUEL", "DNS", "ROUTE").forEachIndexed { i, label ->
                 Box(
                     Modifier
                         .background(if (tab == i) Panel2 else Color.Transparent, RoundedCornerShape(8.dp))
                         .clickable { tab = i }
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .padding(horizontal = 9.dp, vertical = 8.dp)
                 ) {
                     Text(
                         label,
@@ -954,6 +1298,27 @@ fun PingForgeApp() {
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun ApprovalRow(title: String, status: String, granted: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(status, color = TextDim, fontSize = 11.sp)
+        }
+        Text(
+            if (granted) "OK" else "GRANT",
+            color = if (granted) Accent else Warn,
+            fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
+            fontFamily = FontFamily.Monospace,
+        )
     }
 }
 

@@ -75,7 +75,11 @@ class GameModeService : Service() {
                             else -> "Ping ${ms.toInt()} ms"
                         }
                     )
-                    delay(2000)
+                    // Adaptive keepalive: unstable link gets a 1s heartbeat
+                    // so the radio never sleeps; calm link relaxes to 3s
+                    // to save battery. Live optimizing, not a fixed timer.
+                    val unstable = ms == null || (jitter ?: 0.0) > 15.0 || (avg ?: 0.0) > 120.0
+                    delay(if (unstable) 1000 else 3000)
                 }
             }
         }

@@ -1,5 +1,27 @@
 # PingForge
 
+[![Build APK](https://github.com/Avapage/pingforge/actions/workflows/build.yml/badge.svg)](https://github.com/Avapage/pingforge/actions/workflows/build.yml)
+[![Release APK](https://github.com/Avapage/pingforge/actions/workflows/release.yml/badge.svg)](https://github.com/Avapage/pingforge/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/Avapage/pingforge?style=flat-square&color=00E5A0)](https://github.com/Avapage/pingforge/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Avapage/pingforge/total?style=flat-square&color=00E5A0)](https://github.com/Avapage/pingforge/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Android-3DDC84?style=flat-square&logo=android&logoColor=white)](#install)
+[![Min SDK](https://img.shields.io/badge/Min%20SDK-29%20(Android%2010)-blue?style=flat-square)](#install)
+[![Target SDK](https://img.shields.io/badge/Target%20SDK-36-blue?style=flat-square)](#build)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](#build)
+[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](#build)
+[![Stars](https://img.shields.io/github/stars/Avapage/pingforge?style=flat-square&color=FFC24B)](https://github.com/Avapage/pingforge/stargazers)
+[![Forks](https://img.shields.io/github/forks/Avapage/pingforge?style=flat-square)](https://github.com/Avapage/pingforge/network/members)
+[![Issues](https://img.shields.io/github/issues/Avapage/pingforge?style=flat-square)](https://github.com/Avapage/pingforge/issues)
+[![Last commit](https://img.shields.io/github/last-commit/Avapage/pingforge?style=flat-square)](https://github.com/Avapage/pingforge/commits/main)
+[![Repo size](https://img.shields.io/github/repo-size/Avapage/pingforge?style=flat-square)](https://github.com/Avapage/pingforge)
+[![Code size](https://img.shields.io/github/languages/code-size/Avapage/pingforge?style=flat-square)](https://github.com/Avapage/pingforge)
+[![Top language](https://img.shields.io/github/languages/top/Avapage/pingforge?style=flat-square)](https://github.com/Avapage/pingforge)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](#build)
+[![No ads](https://img.shields.io/badge/Ads-none-red?style=flat-square)](#the-honest-part)
+[![No tracking](https://img.shields.io/badge/Tracking-none-red?style=flat-square)](PRIVACY.md)
+[![Fake VPN](https://img.shields.io/badge/Fake%20VPN-none%2C%20DNS%20only-orange?style=flat-square)](#what-makes-it-different)
+
 **The anti-booster.** Every "game booster" app on the Play Store promises to
 lower your ping with a magic button, a fake VPN tunnel, and a progress bar
 that says "Optimizing... 87%". PingForge does the opposite: it shows you
@@ -9,6 +31,21 @@ and never claims anything physics will not allow.
 No ads. No accounts. No fake VPN. No "RAM cleaner". Open source, MIT.
 
 ## What makes it different
+
+- **Boost: always on, live optimizing.** One tap plus the Android VPN
+  approval, and PingForge actually intervenes: a DNS-only VPN intercepts
+  DNS for every app (including hardcoded 8.8.8.8), forwards to the fastest
+  resolver measured on your line, caches answers for 30 seconds, re-races
+  resolvers every minute and on network changes, hot-swaps when a faster
+  resolver wins three checks in a row, watchdog-falls-back if the current
+  resolver dies, keeps the mobile radio awake with an adaptive heartbeat,
+  turns on Do Not Disturb, and pauses background sync. Game traffic never
+  enters the tunnel, so gameplay gets zero added ms. It restarts after
+  reboot, works with Android's Always-on VPN setting, and every action is
+  written to a live optimization feed. Before/after proof is shown in the
+  app. Terms of Use and every approval are explicit: first-launch terms
+  gate, approvals panel with live status, [TERMS.md](TERMS.md) and
+  [PRIVACY.md](PRIVACY.md) in the repo.
 
 - **Lag Autopsy.** Not generic tips. A ranked list of causes (pure distance,
   jitter storm, packet loss, bufferbloat, crowded 2.4 GHz, weak signal, VPN
