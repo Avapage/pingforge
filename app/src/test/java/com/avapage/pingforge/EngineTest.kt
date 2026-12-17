@@ -200,11 +200,11 @@ class EngineTestV12 {
     @org.junit.Test
     fun dnsPacketFastCheck() {
         val payload = buildDnsQuery(1, "example.com")
-        val packet = buildUdpPacket(
+        val packet = buildUdpResponsePacket(
             byteArrayOf(10, 0, 0, 2), byteArrayOf(8, 8, 8, 8), 5353, 53, payload
         )
         org.junit.Assert.assertTrue(isDnsPacket(packet, packet.size))
-        val other = buildUdpPacket(
+        val other = buildUdpResponsePacket(
             byteArrayOf(10, 0, 0, 2), byteArrayOf(8, 8, 8, 8), 5353, 443, payload
         )
         org.junit.Assert.assertFalse(isDnsPacket(other, other.size))
