@@ -671,10 +671,11 @@ fun PingForgeApp() {
                         }
                         RowKV("Gateway", diag.gateway ?: "--")
                         RowKV("Network DNS", diag.dnsServers.joinToString(", ").ifEmpty { "--" })
+                        val pdnsHost = diag.privateDnsHost
                         RowKV(
                             "Private DNS",
                             when {
-                                diag.privateDnsActive && diag.privateDnsHost != null -> diag.privateDnsHost
+                                diag.privateDnsActive && pdnsHost != null -> pdnsHost
                                 diag.privateDnsActive -> "Automatic (validated)"
                                 else -> "off or not validated"
                             }
