@@ -82,7 +82,6 @@ class DnsCache(private val ttlMs: Long = 30_000, private val maxEntries: Int = 5
         val k = key(query) ?: return null
         val entry = map[k] ?: return null
         if (now > entry.expiresAt) {
-            map.remove(k)
             return null
         }
         hits++
